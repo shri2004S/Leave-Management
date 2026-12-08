@@ -18,9 +18,6 @@ export const OFFICIAL_ADMIN_EMAILS = new Set([
   "manideep@gmail.com",
   "sushil@gmail.com",
   "gaurav@gmail.com",
-  "manideepsir@gmail.com",
-  "sushilsir@gmail.com",
-  "gauravsir@gmail.com",
 ]);
 
 export const VALID_ROLES = new Set(["ADMIN", "MANAGER", "EMPLOYEE", "USER"]);
@@ -176,4 +173,96 @@ export function getInitials(name, email) {
     return cleaned.slice(0, 2).toUpperCase();
   }
   return emailLower ? emailLower.slice(0, 2).toUpperCase() : "U";
+}
+
+export function shouldEmitAuthExpired({ status, url = "", hadStoredSession = false }) {
+  if (status !== 401) return false;
+  const isAuthAttempt =
+    url.includes("/api/auth/login") ||
+    url.includes("/api/auth/register") ||
+    url.includes("/api/auth/forgot-password");
+  if (isAuthAttempt) return false;
+  if (url.includes("/api/auth/me") && !hadStoredSession) return false;
+  return true;
+}
+
+export function escapeCsvCell(value) {
+  const raw = value == null ? "" : String(value);
+  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${neutralized.replace(/"/g, '""')}"`;
+}
+
+export function getAuthModeFromPath(pathname = "") {
+  if (pathname === "/register") {
+    return { isLogin: false, isForgotPassword: false };
+  }
+  if (pathname === "/forgot-password") {
+    return { isLogin: true, isForgotPassword: true };
+  }
+  return { isLogin: true, isForgotPassword: false };
+}
+
+export function getHeaderMetaForPath(currentPath, displayRole = "EMPLOYEE") {
+  if (currentPath === "/super-admin") {
+    return {
+      title: "Super Admin Portal — Add Admin & Directory",
+      subtitle: "Create administrator accounts and inspect all organization employees.",
+      tag: "SUPER ADMIN PORTAL",
+      bannerText: "You have exclusive authority to create administrators and inspect organization directories.",
+    };
+  }
+  if (currentPath === "/admin/employees") {
+    return {
+      title: "Admin — Employee & User Management",
+      subtitle: "Create, update, assign managers/roles, or delete user records.",
+      tag: "ADMIN USER CRUD",
+      bannerText: "Manage employee records, RBAC roles, and reporting manager assignments.",
+    };
+  }
+  if (currentPath === "/admin") {
+    return {
+      title: "Admin Leave Management Portal",
+      subtitle: "Review, approve, or reject leave applications in real time.",
+      tag: "ADMIN PORTAL ACTIVE",
+      bannerText: "Here is your administrative command center for attendance and leave approvals.",
+    };
+  }
+  if (currentPath === "/manager") {
+    return {
+      title: "Manager Team Portal",
+      subtitle: "Manage assigned employees and approve or reject their leave requests.",
+      tag: "MANAGER PORTAL",
+      bannerText: "View your assigned direct reports, edit permitted profile fields, and process team leaves.",
+    };
+  }
+  if (currentPath === "/reports") {
+    return {
+      title: "Personal Leave Reports",
+      subtitle: "Inspect working days taken by category and export your leave history.",
+      tag: "LEAVE REPORTS",
+      bannerText: "Review your approved working days and personal leave statistics.",
+    };
+  }
+  if (currentPath === "/profile") {
+    return {
+      title: "My Profile & Personal Information",
+      subtitle: "View your assigned role, permissions, and update your personal details.",
+      tag: `${displayRole} PROFILE`,
+      bannerText: "Manage your personal account information and view your active role permissions.",
+    };
+  }
+  if (currentPath === "/unauthorized") {
+    return {
+      title: "403 — Access Denied",
+      subtitle: "You do not have permission to view the requested portal page.",
+      tag: "403 RESTRICTED",
+      bannerText: "Use your authorized navigation items or return to your default role portal.",
+    };
+  }
+  return {
+    title: "Employee Leave Dashboard",
+    subtitle: "Submit new leave applications, track approval statuses, and manage your records.",
+    tag: "EMPLOYEE PORTAL",
+    bannerText: "You can apply for casual, sick, or earned leaves below and monitor their statuses live.",
+  };
 }

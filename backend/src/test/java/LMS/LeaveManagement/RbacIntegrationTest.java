@@ -17,6 +17,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -31,6 +32,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@ActiveProfiles("test")
 @TestPropertySource(properties = {
     "spring.datasource.url=jdbc:h2:mem:rbac_test_db;DB_CLOSE_DELAY=-1",
     "spring.datasource.username=sa",
@@ -360,5 +362,186 @@ public class RbacIntegrationTest {
                 .andExpect(jsonPath("$.id").value(createdId));
 
         assertThat(userRepository.findById(createdId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("RBAC-06: Regular ADMIN is scoped in Manager Desk and cannot approve another admin's leave")
+    void testRegularAdminScopedInManagerDesk() throws Exception {
+        Role adminRole = roleRepository.findByNameIgnoreCase("ADMIN").orElse(null);
+        User manideep = createUser("Manideep Sir", "manideep@gmail.com", "ADMIN", adminRole, null);
+        User sushil = createUser("Sushil Sir", "sushil@gmail.com", "ADMIN", adminRole, null);
+
+        LeaveRequest manideepLeave = new LeaveRequest();
+        manideepLeave.setUser(unassignedEmployee);
+        manideepLeave.setLeaveType("CASUAL");
+        manideepLeave.setFromDate(LocalDate.now().plusDays(6));
+        manideepLeave.setToDate(LocalDate.now().plusDays(7));
+        manideepLeave.setReason("Manideep assigned");
+        manideepLeave.setStatus("PENDING");
+        manideepLeave.setAssignedAdmin("Manideep Sir (manideep@gmail.com)");
+        manideepLeave = leaveRequestRepository.save(manideepLeave);
+
+        LeaveRequest sushilLeave = new LeaveRequest();
+        sushilLeave.setUser(unassignedEmployee);
+        sushilLeave.setLeaveType("SICK");
+        sushilLeave.setFromDate(LocalDate.now().plusDays(8));
+        sushilLeave.setToDate(LocalDate.now().plusDays(9));
+        sushilLeave.setReason("Sushil assigned");
+        sushilLeave.setStatus("PENDING");
+        sushilLeave.setAssignedAdmin("Sushil Sir (sushil@gmail.com)");
+        sushilLeave = leaveRequestRepository.save(sushilLeave);
+
+        String manideepToken = loginAndGetToken(manideep.getEmail(), "Password@123");
+
+        mockMvc.perform(get("/api/manager/leaves")
+                        .header("Authorization", "Bearer " + manideepToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(manideepLeave.getId()));
+
+        mockMvc.perform(put("/api/manager/leaves/" + sushilLeave.getId() + "/status")
+                        .header("Authorization", "Bearer " + manideepToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"APPROVED\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("RBAC-07: Substring name or email must not grant manager leave access")
+    void testSubstringNameDoesNotGrantManagerAccess() throws Exception {
+        Role managerRole = roleRepository.findByNameIgnoreCase("MANAGER").orElse(null);
+        User deepManager = createUser("Deep", "deep@settribe.com", "MANAGER", managerRole, null);
+
+        LeaveRequest manideepLeave = new LeaveRequest();
+        manideepLeave.setUser(unassignedEmployee);
+        manideepLeave.setLeaveType("CASUAL");
+        manideepLeave.setFromDate(LocalDate.now().plusDays(6));
+        manideepLeave.setToDate(LocalDate.now().plusDays(7));
+        manideepLeave.setReason("Assigned to Manideep");
+        manideepLeave.setStatus("PENDING");
+        manideepLeave.setAssignedAdmin("Manideep Sir (manideep@gmail.com)");
+        manideepLeave = leaveRequestRepository.save(manideepLeave);
+
+        String deepToken = loginAndGetToken(deepManager.getEmail(), "Password@123");
+
+        mockMvc.perform(get("/api/manager/leaves")
+                        .header("Authorization", "Bearer " + deepToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+
+        mockMvc.perform(put("/api/manager/leaves/" + manideepLeave.getId() + "/status")
+                        .header("Authorization", "Bearer " + deepToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"APPROVED\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("RBAC-08: Reject invalid role values and return clear @Valid field error messages")
+    void testInvalidRoleRejectedAndValidationErrorFormatted() throws Exception {
+        mockMvc.perform(post("/api/admin/employees")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Valid Name\",\"email\":\"badrole@settribe.com\",\"password\":\"Password@123\",\"role\":\"SUPER_ADMIN\"}"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(put("/api/admin/employees/" + assignedEmployee.getId())
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Valid Name\",\"role\":\"UNKNOWN_ROLE\"}"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/admin/employees")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"A\",\"email\":\"short@settribe.com\",\"password\":\"Password@123\",\"role\":\"EMPLOYEE\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(containsString("Name must be between 3 and 100 characters")));
+    }
+
+    @Test
+    @DisplayName("RBAC-09: Regular ADMIN can manage EMPLOYEE/MANAGER/USER but only Super Admin can create/promote/delete ADMINs")
+    void testRegularAdminRestrictedFromAdminManagement() throws Exception {
+        Role adminRole = roleRepository.findByNameIgnoreCase("ADMIN").orElse(null);
+        User manideep = createUser("Manideep Sir", "manideep@gmail.com", "ADMIN", adminRole, null);
+        User sushil = createUser("Sushil Sir", "sushil@gmail.com", "ADMIN", adminRole, null);
+        String manideepToken = loginAndGetToken(manideep.getEmail(), "Password@123");
+
+        // Regular ADMIN cannot create an ADMIN account
+        mockMvc.perform(post("/api/admin/employees")
+                        .header("Authorization", "Bearer " + manideepToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"New Admin\",\"email\":\"newadm@settribe.com\",\"password\":\"Password@123\",\"role\":\"ADMIN\"}"))
+                .andExpect(status().isForbidden());
+
+        // Regular ADMIN cannot promote an EMPLOYEE to ADMIN
+        mockMvc.perform(put("/api/admin/employees/" + assignedEmployee.getId())
+                        .header("Authorization", "Bearer " + manideepToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Assigned Emp\",\"role\":\"ADMIN\"}"))
+                .andExpect(status().isForbidden());
+
+        // Regular ADMIN cannot modify or delete another ADMIN
+        mockMvc.perform(put("/api/admin/employees/" + sushil.getId())
+                        .header("Authorization", "Bearer " + manideepToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Sushil Updated\",\"role\":\"ADMIN\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/admin/employees/" + sushil.getId())
+                        .header("Authorization", "Bearer " + manideepToken))
+                .andExpect(status().isForbidden());
+
+        // Regular ADMIN CAN still create/update EMPLOYEE accounts
+        mockMvc.perform(post("/api/admin/employees")
+                        .header("Authorization", "Bearer " + manideepToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Team Member\",\"email\":\"member@settribe.com\",\"password\":\"Password@123\",\"role\":\"EMPLOYEE\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.role").value("EMPLOYEE"));
+
+        // Super Admin CAN create, update, and delete non-super ADMIN accounts
+        MvcResult createdAdminRes = mockMvc.perform(post("/api/admin/employees")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Extra Admin\",\"email\":\"extraadm@settribe.com\",\"password\":\"Password@123\",\"role\":\"ADMIN\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.role").value("ADMIN"))
+                .andReturn();
+
+        Long extraAdminId = objectMapper.readTree(createdAdminRes.getResponse().getContentAsString()).get("id").asLong();
+
+        mockMvc.perform(delete("/api/admin/employees/" + extraAdminId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("RBAC-10: Demoting a MANAGER to EMPLOYEE clears subordinates' manager assignment")
+    void testDemotingManagerUnassignsSubordinates() throws Exception {
+        mockMvc.perform(put("/api/admin/employees/" + managerUser.getId())
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Manager One\",\"role\":\"EMPLOYEE\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("EMPLOYEE"));
+
+        assertThat(userRepository.findByManagerId(managerUser.getId())).isEmpty();
+        mockMvc.perform(get("/api/admin/employees")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.email == 'emp1@settribe.com')].managerId").value(org.hamcrest.Matchers.contains((Object) null)));
+    }
+
+    @Test
+    @DisplayName("RBAC-11: Official admins cannot be downgraded from ADMIN role")
+    void testOfficialAdminCannotBeDowngraded() throws Exception {
+        Role adminRole = roleRepository.findByNameIgnoreCase("ADMIN").orElse(null);
+        User manideep = createUser("Manideep Sir", "manideep@gmail.com", "ADMIN", adminRole, null);
+
+        mockMvc.perform(put("/api/admin/employees/" + manideep.getId())
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Manideep Sir\",\"role\":\"EMPLOYEE\"}"))
+                .andExpect(status().isForbidden());
     }
 }

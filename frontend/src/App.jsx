@@ -25,6 +25,8 @@ import {
   validateAuthForm,
   passwordStrength,
   getInitials,
+  getAuthModeFromPath,
+  getHeaderMetaForPath,
 } from "./utils/validationUtils";
 
 import { AUTH_API_URL as API_URL, ADMIN_USERS_API_URL, api } from "./apiConfig";
@@ -57,8 +59,7 @@ function getFormattedToday() {
 function App() {
   const navigate = useNavigate();
   const location = useLocation();
-  const [isLogin, setIsLogin] = useState(true);
-  const [isForgotPassword, setIsForgotPassword] = useState(false);
+  const { isLogin, isForgotPassword } = getAuthModeFromPath(location.pathname);
   const [form, setForm] = useState(EMPTY_FORM);
   const [errors, setErrors] = useState({});
   const [touched, setTouched] = useState({});
@@ -235,22 +236,21 @@ function App() {
   }
 
   function switchMode(loginMode) {
-    setIsLogin(loginMode);
-    setIsForgotPassword(false);
     setForm((prev) => ({ ...EMPTY_FORM, email: prev.email }));
     setErrors({});
     setTouched({});
     setShowPassword(false);
     setMessage({ type: "", text: "" });
+    navigate(loginMode ? "/login" : "/register", { replace: true });
   }
 
   function openForgotPassword() {
-    setIsForgotPassword(true);
     setForm((prev) => ({ ...EMPTY_FORM, email: prev.email }));
     setErrors({});
     setTouched({});
     setShowPassword(false);
     setMessage({ type: "", text: "" });
+    navigate("/forgot-password", { replace: true });
   }
 
   // ---------- submit ----------
@@ -301,11 +301,10 @@ function App() {
           btnText: "Proceed to Sign In →",
           onConfirm: () => {
             setPopup({ show: false, title: "", message: "", btnText: "", onConfirm: null });
-            setIsForgotPassword(false);
-            setIsLogin(true);
             setForm({ ...EMPTY_FORM, email: cleaned.email });
             setErrors({});
             setTouched({});
+            navigate("/login", { replace: true });
           },
         });
         return;
@@ -358,10 +357,10 @@ function App() {
           btnText: "Go to Sign In →",
           onConfirm: () => {
             setPopup({ show: false, title: "", message: "", btnText: "", onConfirm: null });
-            setIsLogin(true);
             setForm({ ...EMPTY_FORM, email: cleaned.email });
             setErrors({});
             setTouched({});
+            navigate("/login", { replace: true });
           },
         });
         return;
@@ -474,64 +473,7 @@ function App() {
       setUser(normalized);
     };
 
-    const getHeaderInfo = () => {
-      if (currentPath === "/super-admin") {
-        return {
-          title: "Super Admin Portal — Add Admin & Directory",
-          subtitle: "Create administrator accounts and inspect all organization employees.",
-          tag: "SUPER ADMIN PORTAL",
-          bannerText: "You have exclusive authority to create administrators and inspect organization directories.",
-        };
-      }
-      if (currentPath === "/admin/employees") {
-        return {
-          title: "Admin — Employee & User Management",
-          subtitle: "Create, update, assign managers/roles, or delete user records.",
-          tag: "ADMIN USER CRUD",
-          bannerText: "Manage employee records, RBAC roles, and reporting manager assignments.",
-        };
-      }
-      if (currentPath === "/admin") {
-        return {
-          title: "Admin Leave Management Portal",
-          subtitle: "Review, approve, or reject leave applications in real time.",
-          tag: "ADMIN PORTAL ACTIVE",
-          bannerText: "Here is your administrative command center for attendance and leave approvals.",
-        };
-      }
-      if (currentPath === "/manager") {
-        return {
-          title: "Manager Team Portal",
-          subtitle: "Manage assigned employees and approve or reject their leave requests.",
-          tag: "MANAGER PORTAL",
-          bannerText: "View your assigned direct reports, edit permitted profile fields, and process team leaves.",
-        };
-      }
-      if (currentPath === "/reports") {
-        return {
-          title: "Personal Leave Reports",
-          subtitle: "Inspect working days taken by category and export your leave history.",
-          tag: "LEAVE REPORTS",
-          bannerText: "Review your approved working days and personal leave statistics.",
-        };
-      }
-      if (currentPath === "/profile") {
-        return {
-          title: "My Profile & Personal Information",
-          subtitle: "View your assigned role, permissions, and update your personal details.",
-          tag: `${displayRole} PROFILE`,
-          bannerText: "Manage your personal account information and view your active role permissions.",
-        };
-      }
-      return {
-        title: "Employee Leave Dashboard",
-        subtitle: "Submit new leave applications, track approval statuses, and manage your records.",
-        tag: "EMPLOYEE PORTAL",
-        bannerText: "You can apply for casual, sick, or earned leaves below and monitor their statuses live.",
-      };
-    };
-
-    const headerInfo = getHeaderInfo();
+    const headerInfo = getHeaderMetaForPath(currentPath, displayRole);
 
     return (
       <div className="dashboard-app-container">

@@ -33,7 +33,8 @@ public class AdminLeaveController {
             Authentication authentication) {
 
         String status = request.get("status");
-        return ResponseEntity.ok(adminService.updateLeaveStatus(id, status, authentication));
+        String rejectionReason = request.get("rejectionReason");
+        return ResponseEntity.ok(adminService.updateLeaveStatus(id, status, rejectionReason, authentication));
     }
 }
 

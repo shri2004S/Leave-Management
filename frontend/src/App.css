@@ -889,9 +889,24 @@
   color: #7e22ce;
 }
 
+.role-pill.super-admin {
+  background: #eef2ff;
+  color: #4338ca;
+}
+
+.role-pill.manager {
+  background: #fef3c7;
+  color: #b45309;
+}
+
 .role-pill.employee {
   background: #dbeafe;
   color: #1d4ed8;
+}
+
+.role-pill.user {
+  background: #f1f5f9;
+  color: #475569;
 }
 
 .sidebar-logout-btn {
@@ -1009,8 +1024,20 @@
   color: #b91c1c;
 }
 
+.topbar-role-tag.super-admin {
+  color: #4338ca;
+}
+
+.topbar-role-tag.manager {
+  color: #b45309;
+}
+
 .topbar-role-tag.employee {
   color: #2563eb;
+}
+
+.topbar-role-tag.user {
+  color: #475569;
 }
 
 .date-badge {

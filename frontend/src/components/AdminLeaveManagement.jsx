@@ -113,6 +113,7 @@ function AdminLeaveManagement() {
     id: null,
     newStatus: null,
     employeeName: null,
+    rejectionReason: "",
   });
 
   async function fetchAllLeaves() {
@@ -189,23 +190,26 @@ function AdminLeaveManagement() {
       id,
       newStatus,
       employeeName: employeeName || "Employee",
+      rejectionReason: "",
     });
   }
 
   // Execute status update
   async function executeStatusUpdate() {
-    const { id, newStatus } = confirmModal;
+    const { id, newStatus, rejectionReason } = confirmModal;
     if (!id || !newStatus) return;
 
-    setConfirmModal({ show: false, id: null, newStatus: null, employeeName: null });
+    setConfirmModal({ show: false, id: null, newStatus: null, employeeName: null, rejectionReason: "" });
     setActionLoadingId(id);
     setError("");
     setSuccessMessage("");
 
     try {
-      const response = await api.put(`${ADMIN_API_URL}/${id}/status`, {
-        status: newStatus,
-      });
+      const payload =
+        newStatus === "REJECTED" && rejectionReason.trim()
+          ? { status: newStatus, rejectionReason: rejectionReason.trim() }
+          : { status: newStatus };
+      const response = await api.put(`${ADMIN_API_URL}/${id}/status`, payload);
 
       const data = response.data || {};
       setSuccessMessage(data.message || `Leave application #${id} has been ${newStatus}.`);
@@ -217,6 +221,27 @@ function AdminLeaveManagement() {
       setActionLoadingId(null);
     }
   }
+
+  const approverFilterOptions = useMemo(() => {
+    const map = new Map([
+      ["manideep@gmail.com", "Manideep Sir"],
+      ["sushil@gmail.com", "Sushil Sir"],
+      ["gaurav@gmail.com", "Gaurav Sir"],
+    ]);
+    adminUsers.forEach((adm) => {
+      if (adm?.email && adm.email.toLowerCase() !== "superadmin@gmail.com") {
+        map.set(adm.email.toLowerCase(), adm.name || adm.email);
+      }
+    });
+    leaves.forEach((l) => {
+      const text = l?.assignedAdmin || "";
+      const match = text.match(/^(.+?)\s*\(([^)]+)\)$/);
+      if (match) {
+        map.set(match[2].trim().toLowerCase(), match[1].trim());
+      }
+    });
+    return Array.from(map.entries()).map(([emailKey, label]) => ({ emailKey, label }));
+  }, [adminUsers, leaves]);
 
   // Filtered leaves
   const filteredLeaves = useMemo(() => {
@@ -506,9 +531,11 @@ function AdminLeaveManagement() {
                 onChange={(e) => setApproverFilter(e.target.value)}
               >
                 <option value="ALL">All Approvers</option>
-                <option value="manideep">Manideep Sir</option>
-                <option value="sushil">Sushil Sir</option>
-                <option value="gaurav">Gaurav Sir</option>
+                {approverFilterOptions.map((opt) => (
+                  <option key={opt.emailKey} value={opt.emailKey}>
+                    {opt.label}
+                  </option>
+                ))}
               </select>
             </div>
           ) : (
@@ -664,6 +691,11 @@ function AdminLeaveManagement() {
                         <span className="admin-dot"></span>
                         {leave.status}
                       </span>
+                      {leave.status === "REJECTED" && leave.rejectionReason && (
+                        <small style={{ display: "block", fontSize: "11px", color: "#b91c1c", marginTop: "4px" }}>
+                          Reason: {leave.rejectionReason}
+                        </small>
+                      )}
                     </td>
 
                     <td className="admin-actions-cell">
@@ -737,11 +769,28 @@ function AdminLeaveManagement() {
               Are you sure you want to mark leave request <strong>#{confirmModal.id}</strong> for <strong>{confirmModal.employeeName}</strong> as <strong>{confirmModal.newStatus}</strong>?
             </p>
 
+            {confirmModal.newStatus === "REJECTED" && (
+              <div style={{ textAlign: "left", marginBottom: "14px" }}>
+                <label htmlFor="admin-rejection-reason" style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, marginBottom: "4px", color: "#334155" }}>
+                  Rejection Reason (Optional)
+                </label>
+                <textarea
+                  id="admin-rejection-reason"
+                  rows={3}
+                  maxLength={500}
+                  value={confirmModal.rejectionReason}
+                  onChange={(e) => setConfirmModal((prev) => ({ ...prev, rejectionReason: e.target.value }))}
+                  placeholder="Provide reason for the employee..."
+                  style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1.5px solid #cbd5e1", boxSizing: "border-box", resize: "vertical" }}
+                />
+              </div>
+            )}
+
             <div className="confirm-actions-row">
               <button
                 type="button"
                 className="confirm-back-btn"
-                onClick={() => setConfirmModal({ show: false, id: null, newStatus: null, employeeName: null })}
+                onClick={() => setConfirmModal({ show: false, id: null, newStatus: null, employeeName: null, rejectionReason: "" })}
               >
                 Cancel
               </button>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ADMIN_EMPLOYEES_API_URL, api } from "../apiConfig";
+import { validateEmail, validateName, validatePassword } from "../utils/validationUtils";
 
 const ROLE_OPTIONS = ["EMPLOYEE", "MANAGER", "USER", "ADMIN"];
 
@@ -30,6 +31,13 @@ export default function AdminEmployeeManagement({ currentUser }) {
   const [editingUser, setEditingUser] = useState(null);
   const [editForm, setEditForm] = useState(EMPTY_FORM);
   const [deleteTarget, setDeleteTarget] = useState(null);
+
+  const isActorSuperAdmin =
+    currentUser?.email?.trim().toLowerCase() === "superadmin@gmail.com";
+  const allowedRoleOptions = useMemo(
+    () => (isActorSuperAdmin ? ROLE_OPTIONS : ROLE_OPTIONS.filter((r) => r !== "ADMIN")),
+    [isActorSuperAdmin]
+  );
 
   async function loadData() {
     setLoading(true);
@@ -74,6 +82,23 @@ export default function AdminEmployeeManagement({ currentUser }) {
     e.preventDefault();
     setError("");
     setSuccess("");
+
+    const nameErr = validateName(form.name);
+    if (nameErr) {
+      setError(nameErr);
+      return;
+    }
+    const emailErr = validateEmail(form.email);
+    if (emailErr) {
+      setError(emailErr);
+      return;
+    }
+    const pwdErr = validatePassword(form.password, "register");
+    if (pwdErr) {
+      setError(pwdErr);
+      return;
+    }
+
     setSaving(true);
     try {
       const payload = {
@@ -99,6 +124,10 @@ export default function AdminEmployeeManagement({ currentUser }) {
   }
 
   function openEdit(u) {
+    if (!isActorSuperAdmin && u.role === "ADMIN") {
+      setError("Only Super Admin can modify ADMIN accounts.");
+      return;
+    }
     setEditingUser(u);
     setEditForm({
       name: u.name || "",
@@ -118,6 +147,13 @@ export default function AdminEmployeeManagement({ currentUser }) {
     if (!editingUser) return;
     setError("");
     setSuccess("");
+
+    const nameErr = validateName(editForm.name);
+    if (nameErr) {
+      setError(nameErr);
+      return;
+    }
+
     setSaving(true);
     try {
       const payload = {
@@ -245,7 +281,7 @@ export default function AdminEmployeeManagement({ currentUser }) {
                 onChange={(e) => setForm({ ...form, role: e.target.value })}
                 style={{ width: "100%", padding: "9px 10px", borderRadius: "8px", border: "1.5px solid #cbd5e1", boxSizing: "border-box" }}
               >
-                {ROLE_OPTIONS.map((r) => (
+                {allowedRoleOptions.map((r) => (
                   <option key={r} value={r}>{r}</option>
                 ))}
               </select>
@@ -283,6 +319,18 @@ export default function AdminEmployeeManagement({ currentUser }) {
                 value={form.designation}
                 onChange={(e) => setForm({ ...form, designation: e.target.value })}
                 placeholder="Software Engineer"
+                style={{ width: "100%", padding: "9px 10px", borderRadius: "8px", border: "1.5px solid #cbd5e1", boxSizing: "border-box" }}
+              />
+            </div>
+            <div>
+              <label htmlFor="create-emp-phone" style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, marginBottom: "4px" }}>Phone</label>
+              <input
+                id="create-emp-phone"
+                type="tel"
+                maxLength={30}
+                value={form.phone}
+                onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                placeholder="+91 9876543210"
                 style={{ width: "100%", padding: "9px 10px", borderRadius: "8px", border: "1.5px solid #cbd5e1", boxSizing: "border-box" }}
               />
             </div>
@@ -334,6 +382,7 @@ export default function AdminEmployeeManagement({ currentUser }) {
             {filteredUsers.map((u) => {
               const isSelf = currentUser?.email?.toLowerCase() === u.email?.toLowerCase();
               const isSuper = u.email?.toLowerCase() === "superadmin@gmail.com";
+              const canManageTarget = isActorSuperAdmin || u.role !== "ADMIN";
               return (
                 <tr key={u.id}>
                   <td><span className="admin-id-pill">#{u.id}</span></td>
@@ -353,16 +402,20 @@ export default function AdminEmployeeManagement({ currentUser }) {
                   <td>{u.managerName ? `${u.managerName} (${u.managerEmail})` : "Unassigned"}</td>
                   <td>{u.totalRequests || 0} total ({u.pendingRequests || 0} pending)</td>
                   <td className="admin-actions-cell">
-                    <div className="admin-action-btn-pair">
-                      <button type="button" className="btn-approve" onClick={() => openEdit(u)}>
-                        Edit
-                      </button>
-                      {!isSelf && !isSuper && (
-                        <button type="button" className="btn-reject" onClick={() => setDeleteTarget(u)}>
-                          Delete
+                    {canManageTarget ? (
+                      <div className="admin-action-btn-pair">
+                        <button type="button" className="btn-approve" onClick={() => openEdit(u)}>
+                          Edit
                         </button>
-                      )}
-                    </div>
+                        {!isSelf && !isSuper && (
+                          <button type="button" className="btn-reject" onClick={() => setDeleteTarget(u)}>
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <span style={{ fontSize: "0.78rem", color: "#64748b" }}>Super Admin only</span>
+                    )}
                   </td>
                 </tr>
               );
@@ -394,7 +447,10 @@ export default function AdminEmployeeManagement({ currentUser }) {
                   disabled={editingUser.email?.toLowerCase() === "superadmin@gmail.com"}
                   style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1.5px solid #cbd5e1", boxSizing: "border-box" }}
                 >
-                  {ROLE_OPTIONS.map((r) => (
+                  {(editingUser.role === "ADMIN" && !allowedRoleOptions.includes("ADMIN")
+                    ? [...allowedRoleOptions, "ADMIN"]
+                    : allowedRoleOptions
+                  ).map((r) => (
                     <option key={r} value={r}>{r}</option>
                   ))}
                 </select>
@@ -427,6 +483,18 @@ export default function AdminEmployeeManagement({ currentUser }) {
                   type="text"
                   value={editForm.designation}
                   onChange={(e) => setEditForm({ ...editForm, designation: e.target.value })}
+                  style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1.5px solid #cbd5e1", boxSizing: "border-box" }}
+                />
+              </div>
+              <div>
+                <label htmlFor="edit-emp-phone" style={{ display: "block", fontSize: "0.82rem", fontWeight: 600 }}>Phone</label>
+                <input
+                  id="edit-emp-phone"
+                  type="tel"
+                  maxLength={30}
+                  value={editForm.phone}
+                  onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                  placeholder="+91 9876543210"
                   style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1.5px solid #cbd5e1", boxSizing: "border-box" }}
                 />
               </div>

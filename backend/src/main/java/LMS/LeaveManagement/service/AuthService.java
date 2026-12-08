@@ -55,16 +55,10 @@ public class AuthService {
         this.roleRepository = roleRepository;
     }
 
-    public static final String SUPER_ADMIN_EMAIL = "superadmin@gmail.com";
-    public static final String SUPER_ADMIN_NAME = "Super Admin";
-    public static final String ROLE_ADMIN = "ADMIN";
-    public static final String ROLE_EMPLOYEE = "EMPLOYEE";
-
-    private static final java.util.Set<String> OFFICIAL_ADMIN_EMAILS = java.util.Set.of(
-            SUPER_ADMIN_EMAIL,
-            "manideep@gmail.com",
-            "sushil@gmail.com",
-            "gaurav@gmail.com");
+    public static final String SUPER_ADMIN_EMAIL = RbacConstants.SUPER_ADMIN_EMAIL;
+    public static final String SUPER_ADMIN_NAME = RbacConstants.SUPER_ADMIN_NAME;
+    public static final String ROLE_ADMIN = RbacConstants.ROLE_ADMIN;
+    public static final String ROLE_EMPLOYEE = RbacConstants.ROLE_EMPLOYEE;
 
     @Transactional
     public AuthResponse register(RegisterRequest request) {
@@ -143,6 +137,11 @@ public class AuthService {
                 user.setRole(ROLE_ADMIN);
                 userUpdated = true;
             }
+            if (roleRepository != null && (user.getAssignedRole() == null
+                    || !ROLE_ADMIN.equalsIgnoreCase(user.getAssignedRole().getName()))) {
+                roleRepository.findByNameIgnoreCase(ROLE_ADMIN).ifPresent(user::setAssignedRole);
+                userUpdated = true;
+            }
             if (SUPER_ADMIN_EMAIL.equalsIgnoreCase(email) && !SUPER_ADMIN_NAME.equalsIgnoreCase(user.getName())) {
                 user.setName(SUPER_ADMIN_NAME);
                 userUpdated = true;
@@ -167,9 +166,7 @@ public class AuthService {
     }
 
     private boolean isOfficialAdminEmail(String email) {
-        if (email == null)
-            return false;
-        return OFFICIAL_ADMIN_EMAILS.contains(email.toLowerCase().trim());
+        return RbacConstants.isOfficialAdminEmail(email);
     }
 
     @Transactional

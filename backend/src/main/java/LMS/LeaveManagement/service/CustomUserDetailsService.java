@@ -1,9 +1,12 @@
 package LMS.LeaveManagement.service;
 
 import LMS.LeaveManagement.entity.Permission;
+import LMS.LeaveManagement.entity.Role;
 import LMS.LeaveManagement.entity.User;
+import LMS.LeaveManagement.repository.RoleRepository;
 import LMS.LeaveManagement.repository.UserRepository;
 import LMS.LeaveManagement.security.RbacConstants;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -19,21 +22,20 @@ import java.util.Set;
 public class CustomUserDetailsService implements UserDetailsService {
 
     private final UserRepository userRepository;
-
-    private static final java.util.Set<String> OFFICIAL_ADMIN_EMAILS = java.util.Set.of(
-            "superadmin@gmail.com",
-            "manideep@gmail.com",
-            "sushil@gmail.com",
-            "gaurav@gmail.com");
+    private final RoleRepository roleRepository;
 
     public CustomUserDetailsService(UserRepository userRepository) {
+        this(userRepository, null);
+    }
+
+    @Autowired
+    public CustomUserDetailsService(UserRepository userRepository, RoleRepository roleRepository) {
         this.userRepository = userRepository;
+        this.roleRepository = roleRepository;
     }
 
     private boolean isOfficialAdmin(String email) {
-        if (email == null)
-            return false;
-        return OFFICIAL_ADMIN_EMAILS.contains(email.trim().toLowerCase());
+        return RbacConstants.isOfficialAdminEmail(email);
     }
 
     @Override
@@ -49,12 +51,13 @@ public class CustomUserDetailsService implements UserDetailsService {
         if (user == null && isOfficialAdmin(cleanEmail)) {
             user = new User();
             user.setEmail(cleanEmail);
-            user.setName(cleanEmail.contains("superadmin") ? "Super Admin"
+            user.setName(cleanEmail.contains("superadmin") ? RbacConstants.SUPER_ADMIN_NAME
                     : cleanEmail.contains("manideep") ? "Manideep Sir"
                             : cleanEmail.contains("sushil") ? "Sushil Sir"
                                     : cleanEmail.contains("gaurav") ? "Gaurav Sir" : "Admin");
-            user.setRole("ADMIN");
+            user.setRole(RbacConstants.ROLE_ADMIN);
             user.setPassword("$2a$10$baN/1DaM95ALzvOHcy6FPeXLvk.sZXXHwciSnSNAaeOfi666iaGI6");
+            syncAdminRoleEntity(user);
             try {
                 user = userRepository.saveAndFlush(user);
             } catch (Exception ignored) {
@@ -67,25 +70,30 @@ public class CustomUserDetailsService implements UserDetailsService {
 
         boolean adminUser = isOfficialAdmin(cleanEmail) || isOfficialAdmin(user.getEmail());
 
-        if (adminUser && !"ADMIN".equalsIgnoreCase(user.getRole())) {
-            user.setRole("ADMIN");
+        if (adminUser && (!RbacConstants.ROLE_ADMIN.equalsIgnoreCase(user.getRole())
+                || needsAdminRoleLinkSync(user))) {
+            user.setRole(RbacConstants.ROLE_ADMIN);
+            syncAdminRoleEntity(user);
             try {
                 userRepository.saveAndFlush(user);
             } catch (Exception ignored) {
             }
         }
 
-        String rawRole = adminUser ? "ADMIN"
-                : (user.getRole() != null ? user.getRole().trim().toUpperCase() : "EMPLOYEE");
+        String rawRole = adminUser ? RbacConstants.ROLE_ADMIN
+                : (user.getRole() != null ? user.getRole().trim().toUpperCase() : RbacConstants.ROLE_EMPLOYEE);
         String cleanRole = RbacConstants.normalizeRole(rawRole);
 
         Set<SimpleGrantedAuthority> authoritySet = new LinkedHashSet<>();
         authoritySet.add(new SimpleGrantedAuthority("ROLE_" + cleanRole));
         authoritySet.add(new SimpleGrantedAuthority(cleanRole));
 
-        if (user.getAssignedRole() != null && user.getAssignedRole().getPermissions() != null
-                && !user.getAssignedRole().getPermissions().isEmpty()) {
-            for (Permission permission : user.getAssignedRole().getPermissions()) {
+        Role assignedRole = user.getAssignedRole();
+        boolean assignedRoleMatchesEffective = assignedRole != null
+                && cleanRole.equalsIgnoreCase(assignedRole.getName());
+        if (assignedRoleMatchesEffective && assignedRole.getPermissions() != null
+                && !assignedRole.getPermissions().isEmpty()) {
+            for (Permission permission : assignedRole.getPermissions()) {
                 if (permission != null && permission.getName() != null && !permission.getName().isBlank()) {
                     authoritySet.add(new SimpleGrantedAuthority(permission.getName().trim().toUpperCase()));
                 }
@@ -103,5 +111,19 @@ public class CustomUserDetailsService implements UserDetailsService {
                 .password(user.getPassword())
                 .authorities(authorities)
                 .build();
+    }
+
+    private boolean needsAdminRoleLinkSync(User user) {
+        if (roleRepository == null) {
+            return false;
+        }
+        return user.getAssignedRole() == null
+                || !RbacConstants.ROLE_ADMIN.equalsIgnoreCase(user.getAssignedRole().getName());
+    }
+
+    private void syncAdminRoleEntity(User user) {
+        if (roleRepository != null) {
+            roleRepository.findByNameIgnoreCase(RbacConstants.ROLE_ADMIN).ifPresent(user::setAssignedRole);
+        }
     }
 }

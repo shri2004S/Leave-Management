@@ -3,6 +3,7 @@ package LMS.LeaveManagement.service;
 import LMS.LeaveManagement.entity.LeaveRequest;
 import LMS.LeaveManagement.entity.User;
 import LMS.LeaveManagement.repository.LeaveRequestRepository;
+import LMS.LeaveManagement.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -203,5 +204,78 @@ public class AdminServiceTest {
         assertThatThrownBy(() -> adminService.updateLeaveStatus(999L, "APPROVED"))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("Leave request not found");
+    }
+
+    @Test
+    @DisplayName("Should prevent substring-matching IDOR on admin name and email")
+    void testPreventSubstringIdorMatching() {
+        User employee = new User();
+        employee.setId(10L);
+        employee.setName("John Doe");
+        employee.setEmail("john@settribe.com");
+
+        LeaveRequest withEmail = new LeaveRequest();
+        withEmail.setId(41L);
+        withEmail.setUser(employee);
+        withEmail.setStatus("PENDING");
+        withEmail.setAssignedAdmin("Manideep Sir (manideep@gmail.com)");
+
+        LeaveRequest nameOnly = new LeaveRequest();
+        nameOnly.setId(42L);
+        nameOnly.setUser(employee);
+        nameOnly.setStatus("PENDING");
+        nameOnly.setAssignedAdmin("Manideep Sir");
+
+        LeaveRequest impostorMatch = new LeaveRequest();
+        impostorMatch.setId(43L);
+        impostorMatch.setUser(employee);
+        impostorMatch.setStatus("PENDING");
+        impostorMatch.setAssignedAdmin("Manideep Sir (manideep@gmail.com)");
+
+        when(leaveRepository.findAll()).thenReturn(List.of(withEmail, nameOnly, impostorMatch));
+
+        UserRepository mockUserRepo = mock(UserRepository.class);
+        User deepAdmin = new User();
+        deepAdmin.setId(99L);
+        deepAdmin.setName("Deep");
+        deepAdmin.setEmail("deep@settribe.com");
+        deepAdmin.setRole("ADMIN");
+        when(mockUserRepo.findByEmail("deep@settribe.com")).thenReturn(Optional.of(deepAdmin));
+
+        AdminService scopedAdminService = new AdminService(leaveRepository, mockUserRepo);
+        Authentication deepAuth = mock(Authentication.class);
+        when(deepAuth.getName()).thenReturn("deep@settribe.com");
+
+        List<Map<String, Object>> visible = scopedAdminService.getAllLeaves(deepAuth);
+        assertThat(visible).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should persist and expose rejectionReason when admin rejects a leave")
+    void testAdminRejectPersistsRejectionReason() {
+        User employee = new User();
+        employee.setId(10L);
+        employee.setName("John Doe");
+        employee.setEmail("john@settribe.com");
+
+        LeaveRequest req = new LeaveRequest();
+        req.setId(77L);
+        req.setUser(employee);
+        req.setStatus("PENDING");
+        req.setAssignedAdmin("Manideep Sir (manideep@gmail.com)");
+
+        when(leaveRepository.findById(77L)).thenReturn(Optional.of(req));
+        when(leaveRepository.save(any(LeaveRequest.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(leaveRepository.findAll()).thenReturn(List.of(req));
+
+        Authentication auth = mock(Authentication.class);
+        when(auth.getName()).thenReturn("manideep@gmail.com");
+
+        Map<String, Object> res = adminService.updateLeaveStatus(77L, "REJECTED", "Sprint freeze", auth);
+        assertThat(res.get("status")).isEqualTo("REJECTED");
+        assertThat(req.getRejectionReason()).isEqualTo("Sprint freeze");
+
+        List<Map<String, Object>> fetched = adminService.getAllLeaves(auth);
+        assertThat(fetched.get(0).get("rejectionReason")).isEqualTo("Sprint freeze");
     }
 }

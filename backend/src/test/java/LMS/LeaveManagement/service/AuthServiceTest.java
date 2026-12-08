@@ -4,7 +4,9 @@ import LMS.LeaveManagement.dto.AuthResponse;
 import LMS.LeaveManagement.dto.ForgotPasswordRequest;
 import LMS.LeaveManagement.dto.LoginRequest;
 import LMS.LeaveManagement.dto.RegisterRequest;
+import LMS.LeaveManagement.entity.Role;
 import LMS.LeaveManagement.entity.User;
+import LMS.LeaveManagement.repository.RoleRepository;
 import LMS.LeaveManagement.repository.UserRepository;
 import LMS.LeaveManagement.security.JwtService;
 import org.junit.jupiter.api.BeforeEach;
@@ -246,5 +248,36 @@ public class AuthServiceTest {
 
         assertThat(details.get("name")).isEqualTo("Super Admin");
         assertThat(details.get("role")).isEqualTo("ADMIN");
+    }
+
+    @Test
+    @DisplayName("TC-AUTH-09: Healing official admin on login should also sync assignedRole entity")
+    void testLoginUpdatesAssignedRoleWhenHealingOfficialAdmin() {
+        RoleRepository roleRepository = mock(RoleRepository.class);
+        AuthService roleAwareAuthService = new AuthService(
+                userRepository, passwordEncoder, authenticationManager, jwtService, roleRepository);
+
+        Role empRole = new Role("EMPLOYEE", "Employee");
+        empRole.setId(3L);
+        Role adminRole = new Role("ADMIN", "Admin");
+        adminRole.setId(1L);
+
+        User user = new User();
+        user.setId(2L);
+        user.setName("Manideep Sir");
+        user.setEmail("manideep@gmail.com");
+        user.setPassword("encodedPassword");
+        user.setRole("EMPLOYEE");
+        user.setAssignedRole(empRole);
+
+        when(userRepository.findByEmail("manideep@gmail.com")).thenReturn(Optional.of(user));
+        when(roleRepository.findByNameIgnoreCase("ADMIN")).thenReturn(Optional.of(adminRole));
+        when(jwtService.generateToken(any(UserDetails.class))).thenReturn("jwt-admin-token");
+
+        AuthResponse response = roleAwareAuthService.login(new LoginRequest("manideep@gmail.com", "Password@123"));
+
+        assertThat(response.role()).isEqualTo("ADMIN");
+        assertThat(user.getAssignedRole()).isEqualTo(adminRole);
+        verify(userRepository, times(1)).save(user);
     }
 }

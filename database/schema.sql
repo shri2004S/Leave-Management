@@ -81,9 +81,20 @@ CREATE TABLE IF NOT EXISTS `leave_requests` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -------------------------------------------------------
--- Performance Indexes
+-- Performance Indexes (Idempotent for MySQL 8+)
 -- -------------------------------------------------------
-CREATE INDEX `idx_user_role` ON `users` (`role`);
-CREATE INDEX `idx_user_manager` ON `users` (`manager_id`);
-CREATE INDEX `idx_leave_user_id` ON `leave_requests` (`user_id`);
-CREATE INDEX `idx_leave_status` ON `leave_requests` (`status`);
+SET @idx_exists := (SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND INDEX_NAME = 'idx_user_role');
+SET @sql := IF(@idx_exists = 0, 'CREATE INDEX `idx_user_role` ON `users` (`role`)', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @idx_exists := (SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND INDEX_NAME = 'idx_user_manager');
+SET @sql := IF(@idx_exists = 0, 'CREATE INDEX `idx_user_manager` ON `users` (`manager_id`)', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @idx_exists := (SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'leave_requests' AND INDEX_NAME = 'idx_leave_user_id');
+SET @sql := IF(@idx_exists = 0, 'CREATE INDEX `idx_leave_user_id` ON `leave_requests` (`user_id`)', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @idx_exists := (SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'leave_requests' AND INDEX_NAME = 'idx_leave_status');
+SET @sql := IF(@idx_exists = 0, 'CREATE INDEX `idx_leave_status` ON `leave_requests` (`status`)', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;

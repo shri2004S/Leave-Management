@@ -288,7 +288,7 @@ function ApplyLeave({ onLeaveSubmitted }) {
                     <strong>{adm.name}</strong>
                     <small>{adm.email}</small>
                   </div>
-                  <span className="approver-badge admin">ADMIN</span>
+                  <span className="approver-badge admin">{adm.role ? adm.role.toUpperCase() : "ADMIN"}</span>
                 </button>
               );
             })}

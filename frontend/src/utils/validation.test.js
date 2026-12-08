@@ -124,3 +124,64 @@ test("RBAC helpers: supports ADMIN, MANAGER, EMPLOYEE, and USER roles & routes",
   assert.equal(hasPermission(user, "PROFILE_READ_OWN"), true);
   assert.equal(hasPermission(user, "LEAVE_APPLY"), false);
 });
+
+import { shouldEmitAuthExpired } from "./validationUtils.js";
+
+test("shouldEmitAuthExpired: suppresses 401 on initial unauthenticated /api/auth/me check", () => {
+  assert.equal(
+    shouldEmitAuthExpired({ status: 401, url: "/api/auth/me", hadStoredSession: false }),
+    false
+  );
+  assert.equal(
+    shouldEmitAuthExpired({ status: 401, url: "http://localhost:8080/api/auth/me", hadStoredSession: false }),
+    false
+  );
+  assert.equal(
+    shouldEmitAuthExpired({ status: 401, url: "/api/auth/me", hadStoredSession: true }),
+    true
+  );
+  assert.equal(
+    shouldEmitAuthExpired({ status: 401, url: "/api/auth/login", hadStoredSession: false }),
+    false
+  );
+  assert.equal(
+    shouldEmitAuthExpired({ status: 401, url: "/api/leaves", hadStoredSession: false }),
+    true
+  );
+  assert.equal(
+    shouldEmitAuthExpired({ status: 403, url: "/api/leaves", hadStoredSession: true }),
+    false
+  );
+});
+
+import {
+  escapeCsvCell,
+  getAuthModeFromPath,
+  getHeaderMetaForPath,
+  OFFICIAL_ADMIN_EMAILS,
+} from "./validationUtils.js";
+
+test("escapeCsvCell: neutralizes spreadsheet formula prefixes and escapes quotes", () => {
+  assert.equal(escapeCsvCell('=CMD("calc")'), '"\'=CMD(""calc"")"');
+  assert.equal(escapeCsvCell("+1+1"), '"\'+1+1"');
+  assert.equal(escapeCsvCell("-1+1"), '"\'-1+1"');
+  assert.equal(escapeCsvCell("@SUM(A1)"), '"\'@SUM(A1)"');
+  assert.equal(escapeCsvCell("Normal, text"), '"Normal, text"');
+});
+
+test("getAuthModeFromPath & getHeaderMetaForPath: maps /register, /forgot-password, /unauthorized", () => {
+  assert.deepEqual(getAuthModeFromPath("/register"), { isLogin: false, isForgotPassword: false });
+  assert.deepEqual(getAuthModeFromPath("/forgot-password"), { isLogin: true, isForgotPassword: true });
+  assert.deepEqual(getAuthModeFromPath("/login"), { isLogin: true, isForgotPassword: false });
+
+  const unauthHeader = getHeaderMetaForPath("/unauthorized", "EMPLOYEE");
+  assert.match(unauthHeader.title, /Access Denied/i);
+  assert.equal(unauthHeader.tag, "403 RESTRICTED");
+});
+
+test("OFFICIAL_ADMIN_EMAILS: excludes legacy non-admin aliases", () => {
+  assert.equal(OFFICIAL_ADMIN_EMAILS.has("manideep@gmail.com"), true);
+  assert.equal(OFFICIAL_ADMIN_EMAILS.has("manideepsir@gmail.com"), false);
+  assert.equal(OFFICIAL_ADMIN_EMAILS.has("sushilsir@gmail.com"), false);
+  assert.equal(OFFICIAL_ADMIN_EMAILS.has("gauravsir@gmail.com"), false);
+});

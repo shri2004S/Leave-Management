@@ -2,7 +2,9 @@ package LMS.LeaveManagement;
 
 import LMS.LeaveManagement.Controller.SuperAdminController;
 import LMS.LeaveManagement.dto.CreateAdminRequest;
+import LMS.LeaveManagement.entity.Role;
 import LMS.LeaveManagement.entity.User;
+import LMS.LeaveManagement.repository.RoleRepository;
 import LMS.LeaveManagement.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -179,5 +181,30 @@ public class SuperAdminControllerTest {
         assertThat(res.getBody().get(0).get("name")).isEqualTo("John Doe");
         assertThat(res.getBody().get(0).get("email")).isEqualTo("john@settribe.com");
         assertThat(res.getBody().get(0).get("role")).isEqualTo("EMPLOYEE");
+    }
+
+    @Test
+    @DisplayName("Should link ADMIN Role entity when creating admin with RoleRepository")
+    void testCreateAdminLinksAssignedRole() {
+        RoleRepository roleRepository = mock(RoleRepository.class);
+        SuperAdminController roleAwareController = new SuperAdminController(userRepository, passwordEncoder, null, roleRepository);
+        Role adminRole = new Role("ADMIN", "Admin");
+        adminRole.setId(1L);
+
+        when(authentication.getName()).thenReturn("superadmin@gmail.com");
+        when(userRepository.findByEmail("roleadmin@settribe.com")).thenReturn(Optional.empty());
+        when(passwordEncoder.encode("Password@123")).thenReturn("encodedPassword");
+        when(roleRepository.findByNameIgnoreCase("ADMIN")).thenReturn(Optional.of(adminRole));
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> {
+            User u = inv.getArgument(0);
+            u.setId(30L);
+            return u;
+        });
+
+        CreateAdminRequest req = new CreateAdminRequest("Role Admin", "roleadmin@settribe.com", "Password@123");
+        ResponseEntity<Map<String, Object>> response = roleAwareController.createAdmin(req, authentication);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        verify(userRepository).save(argThat(u -> adminRole.equals(u.getAssignedRole())));
     }
 }

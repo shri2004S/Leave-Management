@@ -15,6 +15,7 @@ import LMS.LeaveManagement.entity.LeaveRequest;
 import LMS.LeaveManagement.entity.User;
 import LMS.LeaveManagement.repository.LeaveRequestRepository;
 import LMS.LeaveManagement.repository.UserRepository;
+import LMS.LeaveManagement.security.RbacConstants;
 import org.springframework.security.core.Authentication;
 
 @Service
@@ -59,7 +60,7 @@ public class AdminService {
     }
 
     private boolean isSuperAdminOrUnscoped(String email) {
-        return "superadmin@gmail.com".equalsIgnoreCase(email) || email.isBlank();
+        return RbacConstants.isSuperAdminEmail(email) || email.isBlank();
     }
 
     private String resolveAdminName(String email) {
@@ -77,36 +78,14 @@ public class AdminService {
         if (isSuperAdmin) {
             return true;
         }
-        String assigned = leave.getAssignedAdmin() != null ? leave.getAssignedAdmin().toLowerCase() : "";
-        String shared = leave.getSharedWith() != null ? leave.getSharedWith().toLowerCase() : "";
+        String assigned = leave.getAssignedAdmin() != null ? leave.getAssignedAdmin() : "";
+        String shared = leave.getSharedWith() != null ? leave.getSharedWith() : "";
 
-        boolean matchesEmail = containsEmailToken(assigned, email) || containsEmailToken(shared, email);
-        boolean matchesName = !adminName.isBlank()
-                && (assigned.contains(adminName) || shared.contains(adminName));
-        boolean isAssignedToAll = assigned.contains("all admins") || assigned.isBlank();
+        boolean matchesAssigned = RbacConstants.matchesApproverText(assigned, email, adminName);
+        boolean matchesShared = RbacConstants.matchesApproverText(shared, email, adminName);
+        boolean isAssignedToAll = assigned.trim().toLowerCase().contains("all admins") || assigned.isBlank();
 
-        return matchesEmail || matchesName || isAssignedToAll;
-    }
-
-    private boolean containsEmailToken(String text, String email) {
-        if (text == null || text.isBlank() || email == null || email.isBlank()) {
-            return false;
-        }
-        int idx = text.indexOf(email);
-        while (idx >= 0) {
-            boolean validStart = idx == 0 || !isEmailChar(text.charAt(idx - 1));
-            int endIdx = idx + email.length();
-            boolean validEnd = endIdx == text.length() || !isEmailChar(text.charAt(endIdx));
-            if (validStart && validEnd) {
-                return true;
-            }
-            idx = text.indexOf(email, idx + 1);
-        }
-        return false;
-    }
-
-    private boolean isEmailChar(char c) {
-        return Character.isLetterOrDigit(c) || c == '.' || c == '_' || c == '%' || c == '+' || c == '-';
+        return matchesAssigned || matchesShared || isAssignedToAll;
     }
 
     private Map<String, Object> mapLeaveToResponse(LeaveRequest leave) {
@@ -120,6 +99,7 @@ public class AdminService {
         map.put("toDate", leave.getToDate());
         map.put("reason", leave.getReason());
         map.put("status", leave.getStatus());
+        map.put("rejectionReason", leave.getRejectionReason() != null ? leave.getRejectionReason() : "");
         map.put("assignedAdmin", leave.getAssignedAdmin() != null ? leave.getAssignedAdmin() : "All Admins");
         map.put("sharedWith", leave.getSharedWith() != null ? leave.getSharedWith() : "");
         map.put("createdAt", leave.getCreatedAt() != null ? leave.getCreatedAt().toString() : "");
@@ -127,10 +107,15 @@ public class AdminService {
     }
 
     public Map<String, Object> updateLeaveStatus(Long id, String newStatus) {
-        return updateLeaveStatus(id, newStatus, null);
+        return updateLeaveStatus(id, newStatus, null, null);
     }
 
     public Map<String, Object> updateLeaveStatus(Long id, String newStatus, Authentication authentication) {
+        return updateLeaveStatus(id, newStatus, null, authentication);
+    }
+
+    public Map<String, Object> updateLeaveStatus(
+            Long id, String newStatus, String rejectionReason, Authentication authentication) {
         if (id == null) {
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST, "Leave ID is required");
@@ -152,13 +137,20 @@ public class AdminService {
                 HttpStatus.FORBIDDEN, "You are not authorized to review a leave request assigned to another admin");
         }
 
-        leave.setStatus(newStatus.toUpperCase());
+        String normalizedStatus = newStatus.toUpperCase();
+        leave.setStatus(normalizedStatus);
+        if ("REJECTED".equals(normalizedStatus) && rejectionReason != null && !rejectionReason.isBlank()) {
+            leave.setRejectionReason(rejectionReason.trim());
+        } else if ("APPROVED".equals(normalizedStatus)) {
+            leave.setRejectionReason(null);
+        }
         leaveRepository.save(leave);
 
         Map<String, Object> response = new HashMap<>();
-        response.put("message", "Leave request #" + id + " has been " + newStatus.toUpperCase());
+        response.put("message", "Leave request #" + id + " has been " + normalizedStatus);
         response.put("id", leave.getId());
         response.put("status", leave.getStatus());
+        response.put("rejectionReason", leave.getRejectionReason() != null ? leave.getRejectionReason() : "");
         return response;
     }
 }

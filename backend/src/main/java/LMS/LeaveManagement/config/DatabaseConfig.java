@@ -5,10 +5,13 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 
 import javax.sql.DataSource;
 import java.net.URI;
@@ -19,6 +22,9 @@ import java.nio.charset.StandardCharsets;
 public class DatabaseConfig {
 
     private static final Logger log = LoggerFactory.getLogger(DatabaseConfig.class);
+
+    @Autowired(required = false)
+    private Environment environment;
 
     @Value("${DATABASE_URL:#{null}}")
     private String databaseUrl;
@@ -35,20 +41,28 @@ public class DatabaseConfig {
     @Bean(destroyMethod = "close")
     @Primary
     public DataSource dataSource() {
-        LeaveManagementApplication.loadDotEnv();
+        boolean isTestProfile = environment != null && environment.acceptsProfiles(Profiles.of("test"));
+        boolean isH2Url = springDatasourceUrl != null && springDatasourceUrl.trim().toLowerCase().startsWith("jdbc:h2:");
+
+        String rawUrl;
+        if (isTestProfile || isH2Url) {
+            // Never load .env or allow DATABASE_URL to override explicit test / H2 configuration.
+            rawUrl = springDatasourceUrl;
+        } else {
+            LeaveManagementApplication.loadDotEnv();
+
+            // Check System properties, environment, and Spring properties
+            String envDbUrl = System.getProperty("DATABASE_URL");
+            if (envDbUrl == null || envDbUrl.isBlank()) {
+                envDbUrl = System.getenv("DATABASE_URL");
+            }
+            if (envDbUrl == null || envDbUrl.isBlank()) {
+                envDbUrl = databaseUrl;
+            }
+            rawUrl = (envDbUrl != null && !envDbUrl.isBlank()) ? envDbUrl : springDatasourceUrl;
+        }
 
         HikariConfig config = new HikariConfig();
-
-        // Check System properties, environment, and Spring properties
-        String envDbUrl = System.getProperty("DATABASE_URL");
-        if (envDbUrl == null || envDbUrl.isBlank()) {
-            envDbUrl = System.getenv("DATABASE_URL");
-        }
-        if (envDbUrl == null || envDbUrl.isBlank()) {
-            envDbUrl = databaseUrl;
-        }
-
-        String rawUrl = (envDbUrl != null && !envDbUrl.isBlank()) ? envDbUrl : springDatasourceUrl;
         if (rawUrl == null || rawUrl.isBlank()) {
             rawUrl = "jdbc:postgresql://ep-divine-truth-bizs83uu.c-5.ap-southeast-1.aws.neon.tech/neondb?sslmode=require";
         }

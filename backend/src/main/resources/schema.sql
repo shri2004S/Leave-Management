@@ -57,5 +57,15 @@ CREATE TABLE IF NOT EXISTS leave_requests (
         ON DELETE CASCADE
 );
 
+ALTER TABLE users ADD COLUMN IF NOT EXISTS role_id BIGINT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS manager_id BIGINT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS department VARCHAR(100);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS designation VARCHAR(100);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(30);
+ALTER TABLE leave_requests ADD COLUMN IF NOT EXISTS rejection_reason VARCHAR(500);
+ALTER TABLE leave_requests ADD COLUMN IF NOT EXISTS shared_with VARCHAR(150);
+
+CREATE INDEX IF NOT EXISTS idx_user_role ON users (role);
+CREATE INDEX IF NOT EXISTS idx_user_manager ON users (manager_id);
 CREATE INDEX IF NOT EXISTS idx_leave_user_id ON leave_requests (user_id);
 CREATE INDEX IF NOT EXISTS idx_leave_status ON leave_requests (status);

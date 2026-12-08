@@ -38,7 +38,7 @@ Built a full-stack Employee Leave Management System with React.js, Spring Boot, 
 
 ### Admin & RBAC Features
 - **Four-Role Access Control (`ADMIN`, `MANAGER`, `EMPLOYEE`, `USER`):**
-  - **ADMIN:** Full employee & user CRUD (`/api/admin/employees`), role & manager assignment, and leave approvals (`/api/admin/leaves`).
+  - **ADMIN:** Employee, manager & user CRUD (`/api/admin/employees`, with Admin creation/promotion/deletion restricted to Super Admin), manager assignment, and leave approvals (`/api/admin/leaves`).
   - **MANAGER:** View & edit permitted details of assigned employees and manage assigned leave requests (`/api/manager/**`).
   - **EMPLOYEE:** Apply, edit, cancel personal leaves, and view/export personal leave reports (`/api/leaves/report`).
   - **USER:** Personal profile access & updates only (`/api/profile`).

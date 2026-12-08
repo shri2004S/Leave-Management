@@ -6,6 +6,7 @@
 // - Supports override via VITE_API_BASE_URL environment variable
 
 import axios from "axios";
+import { shouldEmitAuthExpired } from "./utils/validationUtils";
 
 const getApiBase = () => {
   if (import.meta.env.VITE_API_BASE_URL) {
@@ -70,16 +71,17 @@ api.interceptors.response.use(
     const config = error?.config;
     const status = error?.response?.status;
     const url = config?.url || "";
-    const isAuthAttempt =
-      url.includes("/api/auth/login") ||
-      url.includes("/api/auth/register") ||
-      url.includes("/api/auth/forgot-password");
 
-    if (status === 401 && !isAuthAttempt && typeof window !== "undefined") {
-      localStorage.removeItem("leaveToken");
-      localStorage.removeItem("leaveUser");
-      window.dispatchEvent(new CustomEvent("auth:expired"));
-      return Promise.reject(error);
+    if (status === 401 && typeof window !== "undefined") {
+      const hadStoredSession = Boolean(
+        localStorage.getItem("leaveUser") || localStorage.getItem("leaveToken")
+      );
+      if (shouldEmitAuthExpired({ status, url, hadStoredSession })) {
+        localStorage.removeItem("leaveToken");
+        localStorage.removeItem("leaveUser");
+        window.dispatchEvent(new CustomEvent("auth:expired"));
+        return Promise.reject(error);
+      }
     }
 
     const isTransientGet =

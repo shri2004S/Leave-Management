@@ -61,10 +61,10 @@ INSERT INTO `users` (`name`, `email`, `password`, `role`, `department`, `designa
 ('Alex Viewer', 'user@settribe.com', '$2a$10$baN/1DaM95ALzvOHcy6FPeXLvk.sZXXHwciSnSNAaeOfi666iaGI6', 'USER', 'General', 'Profile Viewer')
 ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `role` = VALUES(`role`);
 
--- Link role_id & manager_id relationships
-UPDATE `users` u JOIN `roles` r ON UPPER(u.`role`) = r.`name` SET u.`role_id` = r.`id`;
+-- Link role_id & manager_id relationships (safe under SQL_SAFE_UPDATES=1)
+UPDATE `users` u JOIN `roles` r ON UPPER(u.`role`) = r.`name` SET u.`role_id` = r.`id` WHERE u.`id` > 0;
 UPDATE `users` emp JOIN `users` mgr ON mgr.`email` = 'manager@settribe.com'
-SET emp.`manager_id` = mgr.`id` WHERE emp.`email` = 'john@settribe.com';
+SET emp.`manager_id` = mgr.`id` WHERE emp.`id` > 0 AND emp.`email` = 'john@settribe.com';
 
 -- 5. Sample Leave Requests
 INSERT INTO `leave_requests` (`user_id`, `leave_type`, `from_date`, `to_date`, `reason`, `status`, `assigned_admin`, `shared_with`)

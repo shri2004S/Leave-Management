@@ -4,6 +4,7 @@ import LMS.LeaveManagement.entity.LeaveRequest;
 import LMS.LeaveManagement.entity.User;
 import LMS.LeaveManagement.repository.LeaveRequestRepository;
 import LMS.LeaveManagement.repository.UserRepository;
+import LMS.LeaveManagement.security.RbacConstants;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -35,35 +36,7 @@ public class LeaveService {
     public LeaveRequest applyForLeave(
             LeaveRequest request, Authentication authentication) {
 
-        if (request.getFromDate() == null || request.getToDate() == null) {
-            throw new ResponseStatusException(
-                HttpStatus.BAD_REQUEST, "Leave dates are required");
-        }
-
-        if (request.getFromDate().isBefore(LocalDate.now())) {
-            throw new ResponseStatusException(
-                HttpStatus.BAD_REQUEST,
-                "Start date cannot be in the past");
-        }
-
-        if (request.getToDate().isBefore(request.getFromDate())) {
-            throw new ResponseStatusException(
-                HttpStatus.BAD_REQUEST,
-                "End date cannot be before start date");
-        }
-
-        if (request.getLeaveType() == null || request.getLeaveType().isBlank()) {
-            throw new ResponseStatusException(
-                HttpStatus.BAD_REQUEST, "Leave type is required");
-        }
-
-        if (request.getReason() == null ||
-            request.getReason().isBlank() ||
-            request.getReason().length() > 500) {
-            throw new ResponseStatusException(
-                HttpStatus.BAD_REQUEST,
-                "Reason is required and must be at most 500 characters");
-        }
+        validateAndNormalizeLeaveRequest(request);
 
         String email = authentication.getName();
 
@@ -122,38 +95,12 @@ public class LeaveService {
                 HttpStatus.BAD_REQUEST, "Cannot edit leave request with status '" + existing.getStatus() + "'. Only PENDING requests can be edited.");
         }
 
-        // Validate updated fields
-        if (updatedRequest.getFromDate() == null || updatedRequest.getToDate() == null) {
-            throw new ResponseStatusException(
-                HttpStatus.BAD_REQUEST, "Leave dates are required");
-        }
-
-        if (updatedRequest.getFromDate().isBefore(LocalDate.now())) {
-            throw new ResponseStatusException(
-                HttpStatus.BAD_REQUEST, "Start date cannot be in the past");
-        }
-
-        if (updatedRequest.getToDate().isBefore(updatedRequest.getFromDate())) {
-            throw new ResponseStatusException(
-                HttpStatus.BAD_REQUEST, "End date cannot be before start date");
-        }
-
-        if (updatedRequest.getLeaveType() == null || updatedRequest.getLeaveType().isBlank()) {
-            throw new ResponseStatusException(
-                HttpStatus.BAD_REQUEST, "Leave type is required");
-        }
-
-        if (updatedRequest.getReason() == null ||
-            updatedRequest.getReason().isBlank() ||
-            updatedRequest.getReason().length() > 500) {
-            throw new ResponseStatusException(
-                HttpStatus.BAD_REQUEST, "Reason is required and must be at most 500 characters");
-        }
+        validateAndNormalizeLeaveRequest(updatedRequest);
 
         existing.setLeaveType(updatedRequest.getLeaveType());
         existing.setFromDate(updatedRequest.getFromDate());
         existing.setToDate(updatedRequest.getToDate());
-        existing.setReason(updatedRequest.getReason().trim());
+        existing.setReason(updatedRequest.getReason());
         if (updatedRequest.getAssignedAdmin() != null) {
             existing.setAssignedAdmin(updatedRequest.getAssignedAdmin());
         }
@@ -162,6 +109,30 @@ public class LeaveService {
         }
 
         return leaveRepository.save(existing);
+    }
+
+    private void validateAndNormalizeLeaveRequest(LeaveRequest request) {
+        if (request == null || request.getFromDate() == null || request.getToDate() == null) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST, "Leave dates are required");
+        }
+        if (request.getFromDate().isBefore(LocalDate.now())) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST, "Start date cannot be in the past");
+        }
+        if (request.getToDate().isBefore(request.getFromDate())) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST, "End date cannot be before start date");
+        }
+        request.setLeaveType(RbacConstants.parseValidLeaveType(request.getLeaveType()));
+
+        if (request.getReason() == null
+                || request.getReason().isBlank()
+                || request.getReason().trim().length() > 500) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST, "Reason is required and must be at most 500 characters");
+        }
+        request.setReason(request.getReason().trim());
     }
 
     @Transactional(readOnly = true)

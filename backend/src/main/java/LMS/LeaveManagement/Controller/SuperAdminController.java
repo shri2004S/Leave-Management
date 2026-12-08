@@ -4,7 +4,9 @@ import LMS.LeaveManagement.dto.CreateAdminRequest;
 import LMS.LeaveManagement.entity.LeaveRequest;
 import LMS.LeaveManagement.entity.User;
 import LMS.LeaveManagement.repository.LeaveRequestRepository;
+import LMS.LeaveManagement.repository.RoleRepository;
 import LMS.LeaveManagement.repository.UserRepository;
+import LMS.LeaveManagement.security.RbacConstants;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -23,22 +25,32 @@ import java.util.stream.Collectors;
 @RequestMapping("/api/admin/users")
 public class SuperAdminController {
 
-    private static final String SUPER_ADMIN_EMAIL = "superadmin@gmail.com";
-    private static final String ROLE_ADMIN = "ADMIN";
+    private static final String SUPER_ADMIN_EMAIL = RbacConstants.SUPER_ADMIN_EMAIL;
+    private static final String ROLE_ADMIN = RbacConstants.ROLE_ADMIN;
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final LeaveRequestRepository leaveRequestRepository;
+    private final RoleRepository roleRepository;
 
     public SuperAdminController(UserRepository userRepository, PasswordEncoder passwordEncoder) {
-        this(userRepository, passwordEncoder, null);
+        this(userRepository, passwordEncoder, null, null);
+    }
+
+    public SuperAdminController(UserRepository userRepository, PasswordEncoder passwordEncoder, LeaveRequestRepository leaveRequestRepository) {
+        this(userRepository, passwordEncoder, leaveRequestRepository, null);
     }
 
     @Autowired
-    public SuperAdminController(UserRepository userRepository, PasswordEncoder passwordEncoder, LeaveRequestRepository leaveRequestRepository) {
+    public SuperAdminController(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            LeaveRequestRepository leaveRequestRepository,
+            RoleRepository roleRepository) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.leaveRequestRepository = leaveRequestRepository;
+        this.roleRepository = roleRepository;
     }
 
     private void verifySuperAdmin(Authentication authentication) {
@@ -165,6 +177,9 @@ public class SuperAdminController {
         newAdmin.setEmail(cleanEmail);
         newAdmin.setPassword(passwordEncoder.encode(pwd));
         newAdmin.setRole(ROLE_ADMIN);
+        if (roleRepository != null) {
+            roleRepository.findByNameIgnoreCase(ROLE_ADMIN).ifPresent(newAdmin::setAssignedRole);
+        }
 
         User saved = userRepository.save(newAdmin);
 

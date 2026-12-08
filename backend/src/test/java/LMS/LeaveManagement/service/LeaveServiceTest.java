@@ -229,4 +229,36 @@ public class LeaveServiceTest {
 
         verify(leaveRepository, times(1)).delete(existing);
     }
+
+    @Test
+    @DisplayName("Should reject applyForLeave and updateLeave when leaveType is invalid")
+    void testRejectInvalidLeaveType() {
+        LeaveRequest invalidApply = new LeaveRequest();
+        invalidApply.setLeaveType("HACKED_TYPE");
+        invalidApply.setFromDate(LocalDate.now().plusDays(1));
+        invalidApply.setToDate(LocalDate.now().plusDays(2));
+        invalidApply.setReason("Valid reason");
+
+        assertThatThrownBy(() -> leaveService.applyForLeave(invalidApply, authentication))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("Invalid leave type");
+
+        LeaveRequest existing = new LeaveRequest();
+        existing.setId(55L);
+        existing.setUser(employee);
+        existing.setStatus("PENDING");
+        when(authentication.getName()).thenReturn("john@settribe.com");
+        when(userRepository.findByEmail("john@settribe.com")).thenReturn(Optional.of(employee));
+        when(leaveRepository.findById(55L)).thenReturn(Optional.of(existing));
+
+        LeaveRequest invalidUpdate = new LeaveRequest();
+        invalidUpdate.setLeaveType("BOGUS");
+        invalidUpdate.setFromDate(LocalDate.now().plusDays(1));
+        invalidUpdate.setToDate(LocalDate.now().plusDays(2));
+        invalidUpdate.setReason("Valid reason");
+
+        assertThatThrownBy(() -> leaveService.updateLeave(55L, invalidUpdate, authentication))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("Invalid leave type");
+    }
 }

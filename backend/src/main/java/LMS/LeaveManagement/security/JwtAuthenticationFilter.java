@@ -33,22 +33,27 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private String getToken(HttpServletRequest request) {
 
-        // 1. Read JWT from HttpOnly Cookie
+        // 1. Prefer explicit non-blank Authorization: Bearer header so API/Postman tokens are not shadowed by stale cookies
+        String header = request.getHeader("Authorization");
+
+        if (header != null && header.startsWith("Bearer ")) {
+            String bearer = header.substring(7).trim();
+            if (!bearer.isBlank()) {
+                return bearer;
+            }
+        }
+
+        // 2. Fall back to HttpOnly ACCESS_TOKEN cookie for browser sessions
         Cookie[] cookies = request.getCookies();
 
         if (cookies != null) {
             for (Cookie cookie : cookies) {
-                if ("ACCESS_TOKEN".equals(cookie.getName())) {
-                    return cookie.getValue();
+                if ("ACCESS_TOKEN".equals(cookie.getName())
+                        && cookie.getValue() != null
+                        && !cookie.getValue().isBlank()) {
+                    return cookie.getValue().trim();
                 }
             }
-        }
-
-        // 2. Backward compatibility for Postman Bearer token
-        String header = request.getHeader("Authorization");
-
-        if (header != null && header.startsWith("Bearer ")) {
-            return header.substring(7);
         }
 
         return null;

@@ -35,9 +35,10 @@ public class AdminEmployeeController {
 
     @PostMapping
     public ResponseEntity<Map<String, Object>> createEmployee(
-            @Valid @RequestBody EmployeeRequest request) {
+            @Valid @RequestBody EmployeeRequest request,
+            Authentication authentication) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(rbacUserService.createEmployeeRecord(request));
+                .body(rbacUserService.createEmployeeRecord(request, authentication));
     }
 
     @PutMapping("/{id}")

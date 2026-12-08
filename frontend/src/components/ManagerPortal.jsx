@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { MANAGER_API_URL, api } from "../apiConfig";
 import { calculateLeaveDays } from "../utils/dateUtils";
+import { validateName } from "../utils/validationUtils";
 
 export default function ManagerPortal({ currentUser }) {
   const [employees, setEmployees] = useState([]);
@@ -12,6 +13,9 @@ export default function ManagerPortal({ currentUser }) {
   const [editingEmp, setEditingEmp] = useState(null);
   const [editForm, setEditForm] = useState({ name: "", department: "", designation: "", phone: "" });
   const [saving, setSaving] = useState(false);
+
+  const [rejectTarget, setRejectTarget] = useState(null);
+  const [rejectionReason, setRejectionReason] = useState("");
 
   async function loadManagerData() {
     setLoading(true);
@@ -67,9 +71,16 @@ export default function ManagerPortal({ currentUser }) {
   async function handleSaveEmployee(e) {
     e.preventDefault();
     if (!editingEmp) return;
-    setSaving(true);
     setError("");
     setSuccess("");
+
+    const nameErr = validateName(editForm.name);
+    if (nameErr) {
+      setError(nameErr);
+      return;
+    }
+
+    setSaving(true);
     try {
       const res = await api.put(`${MANAGER_API_URL}/employees/${editingEmp.id}`, {
         name: editForm.name.trim(),
@@ -87,16 +98,35 @@ export default function ManagerPortal({ currentUser }) {
     }
   }
 
-  async function handleLeaveDecision(id, status) {
+  async function handleLeaveDecision(id, status, reason = "") {
     setError("");
     setSuccess("");
+    setSaving(true);
     try {
-      const res = await api.put(`${MANAGER_API_URL}/leaves/${id}/status`, { status });
+      const payload = reason ? { status, rejectionReason: reason } : { status };
+      const res = await api.put(`${MANAGER_API_URL}/leaves/${id}/status`, payload);
       setSuccess(res.data?.message || `Leave #${id} marked ${status}.`);
+      setRejectTarget(null);
+      setRejectionReason("");
       await loadManagerData();
     } catch (err) {
       setError(err.response?.data?.message || "Failed to update leave decision.");
+    } finally {
+      setSaving(false);
     }
+  }
+
+  function openRejectModal(leave) {
+    setRejectTarget(leave);
+    setRejectionReason("");
+    setError("");
+    setSuccess("");
+  }
+
+  async function confirmReject(e) {
+    e.preventDefault();
+    if (!rejectTarget) return;
+    await handleLeaveDecision(rejectTarget.id, "REJECTED", rejectionReason.trim());
   }
 
   return (
@@ -196,14 +226,31 @@ export default function ManagerPortal({ currentUser }) {
                         <small style={{ color: "#64748b" }}>{days.workingDays} work days</small>
                       </td>
                       <td>{l.reason}</td>
-                      <td><span className={`admin-status-pill ${String(l.status).toLowerCase()}`}>{l.status}</span></td>
+                      <td>
+                        <span className={`admin-status-pill ${String(l.status).toLowerCase()}`}>{l.status}</span>
+                        {l.rejectionReason && (
+                          <div style={{ fontSize: "0.75rem", color: "#b91c1c", marginTop: "4px" }}>
+                            Note: {l.rejectionReason}
+                          </div>
+                        )}
+                      </td>
                       <td className="admin-actions-cell">
                         {l.status === "PENDING" ? (
                           <div className="admin-action-btn-pair">
-                            <button type="button" className="btn-approve" onClick={() => handleLeaveDecision(l.id, "APPROVED")}>
+                            <button
+                              type="button"
+                              className="btn-approve"
+                              disabled={saving}
+                              onClick={() => handleLeaveDecision(l.id, "APPROVED")}
+                            >
                               Approve
                             </button>
-                            <button type="button" className="btn-reject" onClick={() => handleLeaveDecision(l.id, "REJECTED")}>
+                            <button
+                              type="button"
+                              className="btn-reject"
+                              disabled={saving}
+                              onClick={() => openRejectModal(l)}
+                            >
                               Reject
                             </button>
                           </div>
@@ -268,6 +315,39 @@ export default function ManagerPortal({ currentUser }) {
               <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "6px" }}>
                 <button type="button" className="confirm-back-btn" onClick={() => setEditingEmp(null)}>Cancel</button>
                 <button type="submit" className="superadmin-primary-btn" disabled={saving}>{saving ? "Saving..." : "Save Changes"}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {rejectTarget && (
+        <div className="modal-screen-backdrop" onClick={() => setRejectTarget(null)}>
+          <div className="modal-dialog-panel confirm-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: "440px" }}>
+            <h3 style={{ margin: "0 0 8px" }}>Reject Leave Request #{rejectTarget.id}?</h3>
+            <p style={{ fontSize: "0.86rem", color: "#475569", margin: "0 0 12px" }}>
+              Confirm rejecting leave for <strong>{rejectTarget.employeeName}</strong> ({rejectTarget.fromDate} → {rejectTarget.toDate}).
+            </p>
+            <form onSubmit={confirmReject} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              <div>
+                <label htmlFor="manager-rejection-reason" style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, marginBottom: "4px" }}>
+                  Rejection Reason (Optional)
+                </label>
+                <textarea
+                  id="manager-rejection-reason"
+                  rows={3}
+                  maxLength={500}
+                  value={rejectionReason}
+                  onChange={(e) => setRejectionReason(e.target.value)}
+                  placeholder="Provide reason for the employee..."
+                  style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1.5px solid #cbd5e1", boxSizing: "border-box", resize: "vertical" }}
+                />
+              </div>
+              <div className="confirm-actions-row">
+                <button type="button" className="confirm-back-btn" onClick={() => setRejectTarget(null)}>Cancel</button>
+                <button type="submit" className="confirm-decision-btn reject-btn" disabled={saving}>
+                  {saving ? "Rejecting..." : "Confirm Reject"}
+                </button>
               </div>
             </form>
           </div>

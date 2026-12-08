@@ -433,6 +433,11 @@ function MyLeaveRequests({ refreshTrigger }) {
                         <span className="status-indicator-dot"></span>
                         {leave.status}
                       </span>
+                      {leave.status === "REJECTED" && leave.rejectionReason && (
+                        <small style={{ display: "block", fontSize: "11px", color: "#b91c1c", marginTop: "4px" }}>
+                          Reason: {leave.rejectionReason}
+                        </small>
+                      )}
                     </td>
 
                     <td className="actions-cell">

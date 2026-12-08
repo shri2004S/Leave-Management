@@ -26,7 +26,7 @@ import java.util.stream.Collectors;
 @Transactional
 public class RbacUserService {
 
-    private static final String SUPER_ADMIN_EMAIL = "superadmin@gmail.com";
+    private static final String SUPER_ADMIN_EMAIL = RbacConstants.SUPER_ADMIN_EMAIL;
 
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
@@ -105,6 +105,10 @@ public class RbacUserService {
     }
 
     public Map<String, Object> createEmployeeRecord(EmployeeRequest request) {
+        return createEmployeeRecord(request, null);
+    }
+
+    public Map<String, Object> createEmployeeRecord(EmployeeRequest request, Authentication authentication) {
         if (request.email() == null || request.email().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email is required");
         }
@@ -114,7 +118,13 @@ public class RbacUserService {
         }
         validatePasswordComplexity(request.password());
 
-        String targetRole = RbacConstants.normalizeRole(request.role());
+        String targetRole = RbacConstants.parseStrictRole(request.role(), RbacConstants.ROLE_EMPLOYEE);
+        boolean isActorSuperAdmin = authentication != null && RbacConstants.isSuperAdminEmail(authentication.getName());
+        if (RbacConstants.ROLE_ADMIN.equals(targetRole) && !isActorSuperAdmin) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN, "Only Super Admin can create ADMIN accounts");
+        }
+
         String cleanName = sanitizeAlphabeticName(request.name());
 
         User user = new User();
@@ -137,20 +147,36 @@ public class RbacUserService {
         User target = userRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found with id: " + id));
 
+        boolean isActorSuperAdmin = RbacConstants.isSuperAdminEmail(actor.getEmail());
+        if (!isActorSuperAdmin && RbacConstants.ROLE_ADMIN.equalsIgnoreCase(target.getRole())) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN, "Only Super Admin can modify ADMIN accounts");
+        }
+
         String cleanName = sanitizeAlphabeticName(request.name());
         target.setName(cleanName);
         applyOptionalEmployeeMetadata(target, request.department(), request.designation(), request.phone());
 
         if (request.role() != null && !request.role().isBlank()) {
-            String nextRole = RbacConstants.normalizeRole(request.role());
-            if (SUPER_ADMIN_EMAIL.equalsIgnoreCase(target.getEmail()) && !RbacConstants.ROLE_ADMIN.equals(nextRole)) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Super Admin role cannot be modified");
+            String previousRole = RbacConstants.normalizeRole(target.getRole());
+            String nextRole = RbacConstants.parseStrictRole(request.role(), previousRole);
+            if (RbacConstants.isOfficialAdminEmail(target.getEmail()) && !RbacConstants.ROLE_ADMIN.equals(nextRole)) {
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN, "Official Admin role cannot be downgraded");
+            }
+            if (!isActorSuperAdmin && RbacConstants.ROLE_ADMIN.equals(nextRole)) {
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN, "Only Super Admin can assign the ADMIN role");
             }
             if (actor.getId().equals(target.getId()) && !RbacConstants.ROLE_ADMIN.equals(nextRole)) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You cannot downgrade your own ADMIN role");
             }
             target.setRole(nextRole);
             linkRoleEntity(target, nextRole);
+
+            if (isSupervisorRole(previousRole) && !isSupervisorRole(nextRole)) {
+                unassignSubordinates(target.getId());
+            }
         }
 
         if (request.managerId() != null) {
@@ -172,19 +198,19 @@ public class RbacUserService {
         User target = userRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found with id: " + id));
 
-        if (SUPER_ADMIN_EMAIL.equalsIgnoreCase(target.getEmail())) {
+        if (RbacConstants.isSuperAdminEmail(target.getEmail())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Super Admin account cannot be deleted");
+        }
+        if (!RbacConstants.isSuperAdminEmail(actor.getEmail())
+                && RbacConstants.ROLE_ADMIN.equalsIgnoreCase(target.getRole())) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN, "Only Super Admin can delete ADMIN accounts");
         }
         if (actor.getId().equals(target.getId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You cannot delete your own active account");
         }
 
-        // Unassign subordinates if deleting a manager
-        List<User> subordinates = userRepository.findByManagerId(target.getId());
-        for (User sub : subordinates) {
-            sub.setManager(null);
-            userRepository.save(sub);
-        }
+        unassignSubordinates(target.getId());
 
         // Clean up dependent leave requests first to avoid FK constraint failure
         List<LeaveRequest> userLeaves = leaveRequestRepository.findByUserId(target.getId());
@@ -194,6 +220,19 @@ public class RbacUserService {
 
         userRepository.delete(target);
         return Map.of("message", "User record deleted successfully", "id", id);
+    }
+
+    private boolean isSupervisorRole(String role) {
+        return RbacConstants.ROLE_MANAGER.equalsIgnoreCase(role)
+                || RbacConstants.ROLE_ADMIN.equalsIgnoreCase(role);
+    }
+
+    private void unassignSubordinates(Long managerId) {
+        List<User> subordinates = userRepository.findByManagerId(managerId);
+        for (User sub : subordinates) {
+            sub.setManager(null);
+            userRepository.save(sub);
+        }
     }
 
     // ==================== MANAGER (ASSIGNED EMPLOYEES & LEAVES ONLY) ====================
@@ -249,11 +288,10 @@ public class RbacUserService {
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getAssignedLeaves(Authentication authentication) {
         User manager = requireAuthenticatedUser(authentication);
-        boolean isSuperAdmin = SUPER_ADMIN_EMAIL.equalsIgnoreCase(manager.getEmail());
-        boolean isAdmin = RbacConstants.ROLE_ADMIN.equalsIgnoreCase(manager.getRole());
+        boolean isSuperAdmin = RbacConstants.isSuperAdminEmail(manager.getEmail());
 
         return leaveRequestRepository.findAll().stream()
-                .filter(leave -> isSuperAdmin || isAdmin || isLeaveAssignedToManager(leave, manager))
+                .filter(leave -> isSuperAdmin || isLeaveAssignedToManager(leave, manager))
                 .sorted((a, b) -> b.getId().compareTo(a.getId()))
                 .map(this::mapLeaveForManager)
                 .collect(Collectors.toList());
@@ -268,8 +306,8 @@ public class RbacUserService {
         LeaveRequest leave = leaveRequestRepository.findById(leaveId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Leave request not found"));
 
-        boolean isAdmin = RbacConstants.ROLE_ADMIN.equalsIgnoreCase(manager.getRole());
-        if (!isAdmin && !isLeaveAssignedToManager(leave, manager)) {
+        boolean isSuperAdmin = RbacConstants.isSuperAdminEmail(manager.getEmail());
+        if (!isSuperAdmin && !isLeaveAssignedToManager(leave, manager)) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN, "Access denied: this leave request is not assigned to you");
         }
@@ -294,12 +332,8 @@ public class RbacUserService {
                 && leave.getUser().getManager().getId().equals(manager.getId())) {
             return true;
         }
-        String managerEmail = manager.getEmail() != null ? manager.getEmail().trim().toLowerCase() : "";
-        String managerName = manager.getName() != null ? manager.getName().trim().toLowerCase() : "";
-        String assigned = leave.getAssignedAdmin() != null ? leave.getAssignedAdmin().toLowerCase() : "";
-        String shared = leave.getSharedWith() != null ? leave.getSharedWith().toLowerCase() : "";
-        return (!managerEmail.isBlank() && (assigned.contains(managerEmail) || shared.contains(managerEmail)))
-                || (!managerName.isBlank() && (assigned.contains(managerName) || shared.contains(managerName)));
+        return RbacConstants.matchesApproverText(leave.getAssignedAdmin(), manager.getEmail(), manager.getName())
+                || RbacConstants.matchesApproverText(leave.getSharedWith(), manager.getEmail(), manager.getName());
     }
 
     private User requireAuthenticatedUser(Authentication authentication) {

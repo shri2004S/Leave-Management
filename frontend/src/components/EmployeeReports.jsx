@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { LEAVES_API_URL, api } from "../apiConfig";
+import { escapeCsvCell } from "../utils/validationUtils";
 
 export default function EmployeeReports() {
   const [report, setReport] = useState(null);
@@ -40,14 +41,14 @@ export default function EmployeeReports() {
     if (!report?.history?.length) return;
     const headers = ["ID", "Leave Type", "From Date", "To Date", "Working Days", "Status", "Approver", "Reason"];
     const rows = report.history.map((item) => [
-      item.id,
-      item.leaveType,
-      item.fromDate,
-      item.toDate,
-      item.workingDays,
-      item.status,
-      `"${String(item.assignedAdmin || "").replace(/"/g, '""')}"`,
-      `"${String(item.reason || "").replace(/"/g, '""')}"`,
+      escapeCsvCell(item.id),
+      escapeCsvCell(item.leaveType),
+      escapeCsvCell(item.fromDate),
+      escapeCsvCell(item.toDate),
+      escapeCsvCell(item.workingDays),
+      escapeCsvCell(item.status),
+      escapeCsvCell(item.assignedAdmin),
+      escapeCsvCell(item.reason),
     ]);
     const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
